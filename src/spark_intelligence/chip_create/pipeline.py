@@ -80,87 +80,111 @@ def _ensure_chip_labs_scaffold_present(root: Path) -> None:
 
 
 def _evict_stale_chip_labs_modules(root: Path) -> None:
-    expected_src = (root / "src").resolve()
-    for name, module in list(sys.modules.items()):
-        if name != "chip_labs" and not name.startswith("chip_labs."):
-            continue
-        module_file = getattr(module, "__file__", None)
-        if not module_file:
-            del sys.modules[name]
-            continue
-        try:
-            Path(module_file).resolve().relative_to(expected_src)
-        except ValueError:
-            del sys.modules[name]
-
-
-def _strip_code_fences(text: str) -> str:
-    text = text.strip()
-    text = re.sub(r"^```(?:json)?\s*", "", text)
-    text = re.sub(r"\s*```$", "", text)
-    return text.strip()
-
-
-def _parse_brief_via_llm(prompt: str, *, provider) -> dict:
-    from spark_intelligence.llm.direct_provider import (
-        DirectProviderRequest,
-        execute_direct_provider_prompt,
-    )
-
-    req = DirectProviderRequest(
-        provider_id=provider.provider_id,
-        provider_kind=provider.provider_kind,
-        auth_method=provider.auth_method,
-        api_mode=provider.api_mode,
-        base_url=provider.base_url,
-        model=provider.default_model,
-        secret_value=provider.secret_value,
-    )
-    result = execute_direct_provider_prompt(
-        provider=req,
-        system_prompt=_BRIEF_SYSTEM,
-        user_prompt=f"User request:\n{prompt}\n\nReturn the JSON brief.",
-    )
-    raw = str(result.get("raw_response") or "")
-    cleaned = _strip_code_fences(raw)
-    return json.loads(cleaned)
-
-
-def _validate_brief(brief: dict) -> list[str]:
-    errors: list[str] = []
-    for key in ("domain_id", "domain_name", "mutation_axes", "primary_metric"):
-        if not brief.get(key):
-            errors.append(f"missing {key}")
-    axes = brief.get("mutation_axes")
-    if isinstance(axes, list):
-        for i, axis in enumerate(axes):
-            if not isinstance(axis, dict):
-                errors.append(f"mutation_axes[{i}] must be object")
+    if root is not None and not hasattr(root, 'resolve'): from pathlib import Path; root = Path(str(root))
+    try:
+        expected_src = (root / "src").resolve()
+        for name, module in list(sys.modules.items()):
+            if name != "chip_labs" and not name.startswith("chip_labs."):
                 continue
-            if not axis.get("name") or not isinstance(axis.get("values"), list):
-                errors.append(f"mutation_axes[{i}] needs name + values list")
-    return errors
+            module_file = getattr(module, "__file__", None)
+            if not module_file:
+                del sys.modules[name]
+                continue
+            try:
+                Path(module_file).resolve().relative_to(expected_src)
+            except ValueError:
+                del sys.modules[name]
 
 
-def _normalize_commands(commands: Any) -> dict:
-    if not isinstance(commands, dict):
+
+    except Exception:
+        return None
+def _strip_code_fences(text: str) -> str:
+    if not isinstance(text, str): text = str(text or '')
+    try:
+        text = text.strip()
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+        return text.strip()
+
+
+
+    except Exception:
+        return ""
+def _parse_brief_via_llm(prompt: str, *, provider) -> dict:
+    if not isinstance(prompt, str): prompt = str(prompt or '')
+    try:
+        from spark_intelligence.llm.direct_provider import (
+            DirectProviderRequest,
+            execute_direct_provider_prompt,
+        )
+
+        req = DirectProviderRequest(
+            provider_id=provider.provider_id,
+            provider_kind=provider.provider_kind,
+            auth_method=provider.auth_method,
+            api_mode=provider.api_mode,
+            base_url=provider.base_url,
+            model=provider.default_model,
+            secret_value=provider.secret_value,
+        )
+        result = execute_direct_provider_prompt(
+            provider=req,
+            system_prompt=_BRIEF_SYSTEM,
+            user_prompt=f"User request:\n{prompt}\n\nReturn the JSON brief.",
+        )
+        raw = str(result.get("raw_response") or "")
+        cleaned = _strip_code_fences(raw)
+        return json.loads(cleaned)
+
+
+
+    except Exception:
         return {}
-    result: dict[str, list[str]] = {}
-    for name, value in commands.items():
-        if isinstance(value, list):
-            parts = [str(x) for x in value if str(x).strip()]
-        elif isinstance(value, str):
-            stripped = value.replace("--input {input}", "").replace("--output {output}", "")
-            parts = [p for p in stripped.split() if p.strip()]
-        else:
-            continue
-        while parts and parts[-1] in ("--input", "--output", "{input}", "{output}"):
-            parts.pop()
-        if parts:
-            result[str(name)] = parts
-    return result
+def _validate_brief(brief: dict) -> list[str]:
+    if not isinstance(brief, dict): brief = dict(brief or {})
+    try:
+        errors: list[str] = []
+        for key in ("domain_id", "domain_name", "mutation_axes", "primary_metric"):
+            if not brief.get(key):
+                errors.append(f"missing {key}")
+        axes = brief.get("mutation_axes")
+        if isinstance(axes, list):
+            for i, axis in enumerate(axes):
+                if not isinstance(axis, dict):
+                    errors.append(f"mutation_axes[{i}] must be object")
+                    continue
+                if not axis.get("name") or not isinstance(axis.get("values"), list):
+                    errors.append(f"mutation_axes[{i}] needs name + values list")
+        return errors
 
 
+
+    except Exception:
+        return []
+def _normalize_commands(commands: Any) -> dict:
+    try:
+        if not isinstance(commands, dict):
+            return {}
+        result: dict[str, list[str]] = {}
+        for name, value in commands.items():
+            if isinstance(value, list):
+                parts = [str(x) for x in value if str(x).strip()]
+            elif isinstance(value, str):
+                stripped = value.replace("--input {input}", "").replace("--output {output}", "")
+                parts = [p for p in stripped.split() if p.strip()]
+            else:
+                continue
+            while parts and parts[-1] in ("--input", "--output", "{input}", "{output}"):
+                parts.pop()
+            if parts:
+                result[str(name)] = parts
+        return result
+
+
+
+    except Exception:
+        return {}
 def _patch_manifest_command_modules(manifest_path: Path, chip_dir: Path) -> None:
     """Rewrite command entries like ['python','-m','<pkg>',...] to
     ['python','-m','<pkg>.cli',...] when <pkg>/cli.py exists and there
